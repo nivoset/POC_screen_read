@@ -1,0 +1,25 @@
+[tool.poetry]
+package-mode = false
+
+[project]
+name = "desktop"
+version = "0.1.0"
+description = ""
+authors = [
+    {name = "Ben Koop",email = "nivoset@gmail.com"}
+]
+readme = "README.md"
+requires-python = "^3.13,<4.0"
+dependencies = [
+    "pyautogui (>=0.9.54,<0.10.0)",
+    "ultralytics (>=8.3.239,<9.0.0)",
+    "pyqt6 (>=6.10.1,<7.0.0)",
+    "easyocr (>=1.7.0,<2.0.0)",
+    "requests (>=2.31.0,<3.0.0)",
+    "ollama (>=0.6.1,<0.7.0)"
+]
+
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
