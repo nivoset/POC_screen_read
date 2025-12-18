@@ -126,7 +126,42 @@ class PreviewWindow(QMainWindow):
         self.video_label.mouseMoveEvent = self.on_mouse_move
         layout.addWidget(self.video_label)
         
-        # Create text display label at the bottom
+        # Create bottom section with image previews and text
+        bottom_widget = QWidget()
+        bottom_layout = QVBoxLayout(bottom_widget)
+        bottom_layout.setContentsMargins(5, 5, 5, 5)
+        
+        # Create horizontal layout for image previews
+        image_preview_layout = QHBoxLayout()
+        image_preview_layout.setSpacing(10)
+        
+        # Original image preview label
+        self.original_preview_label = QLabel()
+        self.original_preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.original_preview_label.setStyleSheet(
+            "background-color: black; "
+            "border: 2px solid white; "
+            "min-height: 150px;"
+        )
+        self.original_preview_label.setText("Original\n(Hover over detection)")
+        self.original_preview_label.setScaledContents(True)
+        image_preview_layout.addWidget(self.original_preview_label)
+        
+        # High contrast image preview label
+        self.contrast_preview_label = QLabel()
+        self.contrast_preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.contrast_preview_label.setStyleSheet(
+            "background-color: black; "
+            "border: 2px solid white; "
+            "min-height: 150px;"
+        )
+        self.contrast_preview_label.setText("High Contrast\n(Hover over detection)")
+        self.contrast_preview_label.setScaledContents(True)
+        image_preview_layout.addWidget(self.contrast_preview_label)
+        
+        bottom_layout.addLayout(image_preview_layout)
+        
+        # Create text display label
         self.text_label = QLabel()
         self.text_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.text_label.setStyleSheet(
@@ -139,7 +174,9 @@ class PreviewWindow(QMainWindow):
         self.text_label.setWordWrap(True)
         self.text_label.setMaximumHeight(100)
         self.text_label.setText("Hover over a detection box to see extracted text")
-        layout.addWidget(self.text_label)
+        bottom_layout.addWidget(self.text_label)
+        
+        layout.addWidget(bottom_widget)
         
         # Create detection worker
         self.worker = DetectionWorker(screen_capture, detector)
@@ -323,6 +360,9 @@ class PreviewWindow(QMainWindow):
             )
             exp_x1, exp_y1, exp_x2, exp_y2 = expanded_box
             
+            # Update image previews
+            self._update_image_previews(exp_x1, exp_y1, exp_x2, exp_y2)
+            
             # Show loading message
             merged_info = ""
             if det.get('merged_count', 1) > 1:
@@ -338,6 +378,105 @@ class PreviewWindow(QMainWindow):
         elif hovered_index == -1:
             self.hovered_box_index = -1
             self.text_label.setText("Hover over a detection box to see extracted text")
+            # Clear image previews
+            self.original_preview_label.setText("Original\n(Hover over detection)")
+            self.original_preview_label.setPixmap(QPixmap())
+            self.contrast_preview_label.setText("High Contrast\n(Hover over detection)")
+            self.contrast_preview_label.setPixmap(QPixmap())
+    
+    def _preprocess_image_for_display(self, image: np.ndarray) -> np.ndarray:
+        """
+        Preprocess image for display (high contrast version).
+        Stretches contrast until one part is pure white and another is pure black.
+        
+        Args:
+            image: Input image as numpy array (H, W, 3) in RGB format
+        
+        Returns:
+            numpy.ndarray: Preprocessed image with maximized contrast (3-channel RGB)
+        """
+        # Convert to grayscale first
+        if len(image.shape) == 3:
+            gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+        else:
+            gray = image.copy()
+        
+        # Find min and max pixel values
+        min_val = np.min(gray)
+        max_val = np.max(gray)
+        
+        # If image already has full range, no stretching needed
+        if max_val == min_val:
+            # All pixels are the same, return as is
+            processed = gray.copy()
+        else:
+            # Stretch histogram: map min_val -> 0 (pure black), max_val -> 255 (pure white)
+            # Formula: new_value = (old_value - min) * (255 / (max - min))
+            processed = ((gray.astype(np.float32) - min_val) * (255.0 / (max_val - min_val))).astype(np.uint8)
+        
+        # Convert back to 3-channel RGB for display
+        processed = cv2.cvtColor(processed, cv2.COLOR_GRAY2RGB)
+        
+        return processed
+    
+    def _update_image_previews(self, x1: int, y1: int, x2: int, y2: int):
+        """Update the image preview labels with cropped region."""
+        if self.current_frame is None:
+            return
+        
+        try:
+            # Crop the region
+            region = self.current_frame[y1:y2, x1:x2].copy()
+            
+            if region.size == 0:
+                return
+            
+            # Create original preview
+            height, width, channel = region.shape
+            bytes_per_line = 3 * width
+            q_image_orig = QImage(
+                region.data,
+                width,
+                height,
+                bytes_per_line,
+                QImage.Format.Format_RGB888
+            )
+            pixmap_orig = QPixmap.fromImage(q_image_orig)
+            
+            # Scale to fit preview label
+            preview_size = self.original_preview_label.size()
+            if preview_size.width() > 0 and preview_size.height() > 0:
+                scaled_orig = pixmap_orig.scaled(
+                    preview_size,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation
+                )
+                self.original_preview_label.setPixmap(scaled_orig)
+            
+            # Create high contrast preview
+            contrast_region = self._preprocess_image_for_display(region)
+            height_contrast, width_contrast, channel_contrast = contrast_region.shape
+            bytes_per_line_contrast = 3 * width_contrast
+            q_image_contrast = QImage(
+                contrast_region.data,
+                width_contrast,
+                height_contrast,
+                bytes_per_line_contrast,
+                QImage.Format.Format_RGB888
+            )
+            pixmap_contrast = QPixmap.fromImage(q_image_contrast)
+            
+            # Scale to fit preview label
+            if preview_size.width() > 0 and preview_size.height() > 0:
+                scaled_contrast = pixmap_contrast.scaled(
+                    preview_size,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation
+                )
+                self.contrast_preview_label.setPixmap(scaled_contrast)
+                
+        except Exception as e:
+            print(f"Error updating image previews: {e}")
     
     def on_text_extracted(self, text: str):
         """Handle text extraction result."""

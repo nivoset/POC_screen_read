@@ -135,36 +135,44 @@ class TextExtractor:
     def _preprocess_image(self, image: np.ndarray) -> np.ndarray:
         """
         Preprocess image to improve OCR accuracy.
+        Stretches contrast until one part is pure white and another is pure black.
         
         Args:
             image: Input image as numpy array (H, W, 3) in RGB format
         
         Returns:
-            numpy.ndarray: Preprocessed image
+            numpy.ndarray: Preprocessed image with maximized contrast (3-channel RGB)
         """
         processed = image.copy()
         
         if self.enhance_contrast:
-            # Convert to LAB color space for better contrast enhancement
-            lab = cv2.cvtColor(processed, cv2.COLOR_RGB2LAB)
-            l, a, b = cv2.split(lab)
+            # Convert to grayscale first
+            if len(processed.shape) == 3:
+                gray = cv2.cvtColor(processed, cv2.COLOR_RGB2GRAY)
+            else:
+                gray = processed.copy()
             
-            # Apply CLAHE (Contrast Limited Adaptive Histogram Equalization) to L channel
-            clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-            l_enhanced = clahe.apply(l)
+            # Find min and max pixel values
+            min_val = np.min(gray)
+            max_val = np.max(gray)
             
-            # Merge channels and convert back to RGB
-            lab_enhanced = cv2.merge([l_enhanced, a, b])
-            processed = cv2.cvtColor(lab_enhanced, cv2.COLOR_LAB2RGB)
+            # If image already has full range, no stretching needed
+            if max_val == min_val:
+                # All pixels are the same, return as is
+                processed = gray.copy()
+            else:
+                # Stretch histogram: map min_val -> 0 (pure black), max_val -> 255 (pure white)
+                # Formula: new_value = (old_value - min) * (255 / (max - min))
+                processed = ((gray.astype(np.float32) - min_val) * (255.0 / (max_val - min_val))).astype(np.uint8)
             
-            # Additional contrast adjustment
-            processed = cv2.convertScaleAbs(processed, alpha=self.enhance_alpha, beta=0)
-        
-        # Convert to grayscale for OCR (EasyOCR works better with grayscale)
-        if len(processed.shape) == 3:
-            processed = cv2.cvtColor(processed, cv2.COLOR_RGB2GRAY)
-            # Convert back to 3-channel for EasyOCR compatibility
+            # Convert back to 3-channel RGB for EasyOCR compatibility
             processed = cv2.cvtColor(processed, cv2.COLOR_GRAY2RGB)
+        else:
+            # Convert to grayscale for OCR (EasyOCR works better with grayscale)
+            if len(processed.shape) == 3:
+                processed = cv2.cvtColor(processed, cv2.COLOR_RGB2GRAY)
+                # Convert back to 3-channel for EasyOCR compatibility
+                processed = cv2.cvtColor(processed, cv2.COLOR_GRAY2RGB)
         
         return processed
     
